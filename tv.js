@@ -1,17 +1,21 @@
 // The TV screen. It hosts the room, runs every round, collects answers and keeps score.
 // Phones only send answers; everything they show comes from the "state" this page writes.
 import {
-  connect, ROUNDS, ROUND_ORDER, CHOICES, DURATION, NOSE_PREVIEW_MS, GAME_NAME,
-  makeCode, esc, norm, hash, shuffle, lsGet, lsSet, plural, points, numText,
-  randomPose, noseAt, deerSVG, noseSVG, fillLists,
+  connect, ROUNDS, PARTIES, POOLS, CHOICES, DURATION, NOSE_PREVIEW_MS, GAME_NAME,
+  COUNT_LEAD_MS, COUNT_SHOW_MS, WATCH_LEAD_MS, REFLEX_WINDOW_MS, MAX_FAKES,
+  makeCode, esc, norm, hash, shuffle, lsGet, lsSet, plural, points, numText, seconds, subPhase,
+  randomPose, noseAt, deerSVG, noseSVG, makeScene, sceneSVG, fillLists,
 } from "./game.js";
 
 const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
 const stageEl = $("#stage"), topEl = $("#top"), statusEl = $("#status"), timerEl = $("#timer"), nextBtn = $("#next");
-const HOST_KEY = "mq-host", SETTINGS_KEY = "mq-settings", USED_KEY = "mq-used";
-const STAGES = { trivia: ["ask"], nose: ["ask"], closest: ["ask"], fake: ["write", "pick"], who: ["ask"], vote: ["ask"] };
+const HOST_KEY = "mq-host", SETTINGS_KEY = "mq-settings2", OLD_SETTINGS_KEY = "mq-settings", USED_KEY = "mq-used";
+const STAGES = { trivia: ["ask"], nose: ["ask"], closest: ["ask"], fake: ["write", "pick"], who: ["ask"], vote: ["ask"],
+  reflex: ["ask"], count: ["ask"], watch: ["ask"] };
 const INPUT = new Set(["ask", "write", "pick"]);
+// The TV's countdown would give away the timing in these, so it stays hidden.
+const NO_TIMER = new Set(["reflex", "watch"]);
 
 let db, content, code, room;
 let players = {}, scores = {}, about = {}, answers = {};
@@ -19,25 +23,32 @@ let state = { phase: "loading" };
 let plan = null;
 let settings = loadSettings();
 let stopAnswers = null, stopRoom = [];
-let endingKey = null, lastSecond = null, lastSig = "", noseHidden = false, answersReady = false;
+let endingKey = null, lastSecond = null, lastSig = "", shownSub = "", answersReady = false;
+const popped = new Set(); // players whose lobby card has already popped in
 
 // ---------- settings ----------
+// Saved per party: { party: "family", by: { family: { trivia: {on, n}, … }, friends: { … } } }.
 
 function loadSettings() {
-  const saved = lsGet(SETTINGS_KEY) || {};
-  const out = {};
-  for (const k of ROUND_ORDER) {
-    const s = saved[k] || {};
-    out[k] = { on: s.on !== false, n: Math.max(1, Math.min(ROUNDS[k].max, s.n || ROUNDS[k].n)) };
+  const saved = lsGet(SETTINGS_KEY);
+  const old = saved ? null : lsGet(OLD_SETTINGS_KEY); // from before there were two parties: those were family settings
+  const out = { party: saved && PARTIES[saved.party] ? saved.party : "family", by: {} };
+  for (const [pk, p] of Object.entries(PARTIES)) {
+    const src = (saved && saved.by && saved.by[pk]) || (pk === "family" && old) || {};
+    out.by[pk] = {};
+    for (const k of p.order) {
+      const s = src[k] || {}, def = (p.n && p.n[k]) || ROUNDS[k].n;
+      out.by[pk][k] = { on: s.on !== false, n: Math.max(1, Math.min(ROUNDS[k].max, s.n || def)) };
+    }
   }
   return out;
 }
 function saveSettings() { lsSet(SETTINGS_KEY, settings); }
-// The most questions a round can have: its own limit, or for Family trivia, how many family questions exist.
-function roundMax(k) {
-  if (ROUNDS[k].pool !== "family") return ROUNDS[k].max;
-  return Math.max(1, ((content && content.trivia) || []).filter((x) => x.family).length);
-}
+function party() { return PARTIES[settings.party]; }
+function cfg() { return settings.by[settings.party]; }
+function poolSize(pool) { return ((content && content.trivia) || []).filter((x) => x[pool]).length; }
+// The most questions a round can have: its own limit, or for a pool round, how many questions are in the pool.
+function roundMax(k) { return ROUNDS[k].pool ? poolSize(ROUNDS[k].pool) : ROUNDS[k].max; }
 
 // ---------- people ----------
 
@@ -281,33 +292,41 @@ function buildPlan() {
   }
   const ids = playerIds();
   const rounds = [], skipped = [];
-  // Family questions ("family": true) only appear in the Family trivia round; the other trivia rounds use the rest.
+  // Questions in a pool ("family": true, "friends": true) only appear in that pool's round,
+  // which only its own party plays. The other trivia rounds use the rest.
   const triviaPool = content.trivia || [];
-  const family = triviaPool.filter((x) => x.family), general = triviaPool.filter((x) => !x.family);
+  const general = triviaPool.filter((x) => !POOLS.some((p) => x[p]));
   const triviaId = (x) => "t" + hash(x.q);
-  for (const key of ROUND_ORDER) {
-    const cfg = settings[key], meta = ROUNDS[key];
-    if (!cfg.on) continue;
+  for (const key of party().order) {
+    const c = cfg()[key], meta = ROUNDS[key];
+    if (!c.on) continue;
     let items = [];
     if (meta.kind === "trivia") {
-      items = take(meta.pool === "family" ? family : general, cfg.n, triviaId).map((x) => {
+      items = take(meta.pool ? triviaPool.filter((x) => x[meta.pool]) : general, c.n, triviaId).map((x) => {
         const order = shuffle([0, 1, 2, 3].slice(0, x.a.length));
         return { q: x.q, options: order.map((i) => x.a[i]), answer: order.indexOf(0), fact: x.fact || "",
           photos: x.photos || [], showPhotos: x.showPhotos === "question" ? "question" : "reveal" };
       });
-      if (!items.length && meta.pool === "family") { skipped.push(meta.name + " (no family questions in content.json)"); continue; }
+      if (!items.length && meta.pool) { skipped.push(`${meta.name} (no questions marked "${meta.pool}" in content.json yet)`); continue; }
     } else if (meta.kind === "nose") {
-      for (let i = 0; i < cfg.n; i++) items.push({ pose: randomPose() });
+      for (let i = 0; i < c.n; i++) items.push({ pose: randomPose() });
+    } else if (meta.kind === "reflex") {
+      // The bell rings somewhere between 2 and 5.5 seconds in, so nobody can count their way to it.
+      for (let i = 0; i < c.n; i++) items.push({ wait: 2000 + Math.round(Math.random() * 3500) });
+    } else if (meta.kind === "count") {
+      for (let i = 0; i < c.n; i++) items.push({ scene: makeScene(items.length ? items[items.length - 1].scene.kinds[0] : "") });
+    } else if (meta.kind === "watch") {
+      items = shuffle([6, 7, 8, 9, 10, 11, 12]).slice(0, c.n).map((target) => ({ target }));
     } else if (meta.kind === "closest") {
-      items = take(content.closest || [], cfg.n, (x) => "c" + hash(x.q)).map((x) => ({ ...x }));
+      items = take(content.closest || [], c.n, (x) => "c" + hash(x.q)).map((x) => ({ ...x }));
     } else if (meta.kind === "fake") {
-      items = take(content.fake || [], cfg.n, (x) => "f" + hash(x.q)).map((x) => ({ ...x }));
+      items = take(content.fake || [], c.n, (x) => "f" + hash(x.q)).map((x) => ({ ...x }));
     } else if (meta.kind === "who") {
-      items = whoItems(cfg.n);
+      items = whoItems(c.n);
       if (!items.length) { skipped.push(meta.name + " (needs answers from at least 2 players)"); continue; }
     } else if (meta.kind === "vote") {
       if (ids.length < 3) { skipped.push(meta.name + " (needs at least 3 players)"); continue; }
-      items = take(content.superlatives || [], cfg.n, (x) => "v" + hash(x)).map((x) => ({ prompt: x }));
+      items = take(content.superlatives || [], c.n, (x) => "v" + hash(x)).map((x) => ({ prompt: x }));
     }
     if (items.length) rounds.push({ key, items });
   }
@@ -361,18 +380,32 @@ function startStage() {
   const { item, kind } = current();
   const stageName = STAGES[kind][plan.s];
   const key = `r${plan.r}i${plan.i}s${plan.s}`;
-  const secs = kind === "fake" ? (stageName === "write" ? DURATION.write : DURATION.fakevote) : DURATION[kind];
   const now = db.now();
-  endingKey = null; lastSecond = null; noseHidden = false;
+  const q = payload(kind, item, stageName, now);
+  endingKey = null; lastSecond = null;
   listenAnswers(key);
-  setState({ phase: stageName, ...roundInfo(), qNum: plan.i + 1, key, q: payload(kind, item, stageName), startedAt: now, deadline: now + secs * 1000 });
-  sfx.go();
+  setState({ phase: stageName, ...roundInfo(), qNum: plan.i + 1, key, q, startedAt: now, deadline: now + stageMs(kind, stageName, item, q),
+    hideTimer: NO_TIMER.has(kind) });
+  // No bells at the start of Sleigh bell reflexes: the phones ring their own when it's time to tap.
+  if (kind !== "reflex") sfx.go();
 }
 
-function payload(kind, item, stageName) {
+function stageMs(kind, stageName, item, q) {
+  if (kind === "fake") return 1000 * (stageName === "write" ? DURATION.write : DURATION.fakevote + 2 * Math.max(0, item.options.length - 5));
+  if (kind === "reflex") return item.wait + REFLEX_WINDOW_MS;
+  if (kind === "watch") return WATCH_LEAD_MS + item.target * 1000 + 6000;
+  if (kind === "count") return COUNT_LEAD_MS + COUNT_SHOW_MS + DURATION.count * 1000;
+  return DURATION[kind] * 1000;
+}
+
+function payload(kind, item, stageName, now) {
   switch (kind) {
     case "trivia": return { text: item.q, options: item.options, photos: item.showPhotos === "question" ? item.photos || [] : [] };
     case "nose": return { pose: item.pose };
+    case "reflex": return { goAt: now + item.wait };
+    case "watch": return { goAt: now + WATCH_LEAD_MS, target: item.target };
+    // Only what to count goes out; the pile itself (and so the answer) stays in the TV's plan.
+    case "count": return { e: item.scene.kinds[0], one: item.scene.one, many: item.scene.many };
     case "closest": return { text: item.q, unit: item.unit || "" };
     case "fake":
       if (stageName === "write") return { text: item.q, truth: [item.answer].concat(item.accept || []).map((a) => hash(norm(a))) };
@@ -408,7 +441,8 @@ function buildFakeOptions(item) {
     if (!groups.has(k)) groups.set(k, { text, authors: [] });
     groups.get(k).authors.push(pid);
   }
-  const opts = [...groups.values()];
+  // With a big party, show a random handful of the players' fakes rather than all of them.
+  const opts = shuffle([...groups.values()]).slice(0, MAX_FAKES);
   for (const d of shuffle(item.decoys || [])) {
     if (opts.length >= 3) break;
     const k = norm(d);
@@ -452,19 +486,36 @@ function doReveal() {
     pins.forEach((p) => add(p.pid, p.pts));
     reveal = { pose: item.pose, target, pins };
   } else if (kind === "closest") {
-    const list = [];
+    reveal = { text: item.q, answer: item.answer, unit: item.unit || "", guesses: rankGuesses(got, item.answer, add), fact: item.fact || "" };
+  } else if (kind === "count") {
+    const sc = item.scene;
+    reveal = { e: sc.kinds[0], one: sc.one, many: sc.many, answer: sc.count, scene: sc, guesses: rankGuesses(got, sc.count, add) };
+  } else if (kind === "reflex") {
+    // Phones time the tap themselves, from the moment their own screen turned gold, so a slow connection doesn't matter.
+    const taps = [], early = [];
     for (const [pid, a] of Object.entries(got)) {
-      const v = Number(a && a.v);
-      if (Number.isFinite(v)) list.push({ pid, v, diff: Math.abs(v - item.answer) });
+      if (!a) continue;
+      const ms = Number(a.v);
+      if (a.early || !Number.isFinite(ms) || ms <= 0) { early.push(pid); continue; }
+      const t = Math.min(REFLEX_WINDOW_MS, Math.round(ms));
+      taps.push({ pid, ms: t, pts: 200 + Math.round(800 * Math.max(0, Math.min(1, (1000 - t) / 750))) });
     }
-    list.sort((a, b) => a.diff - b.diff);
-    list.forEach((g) => {
-      g.rank = 1 + list.filter((o) => o.diff < g.diff).length;
-      g.pts = ({ 1: 1000, 2: 600, 3: 400 })[g.rank] || 100;
-      if (g.diff === 0) g.pts += 500;
-      add(g.pid, g.pts);
-    });
-    reveal = { text: item.q, answer: item.answer, unit: item.unit || "", guesses: list, fact: item.fact || "" };
+    taps.sort((a, b) => a.ms - b.ms);
+    if (taps.length) taps.filter((t) => t.ms === taps[0].ms).forEach((t) => { t.best = true; t.pts += 250; });
+    taps.forEach((t) => add(t.pid, t.pts));
+    reveal = { taps, early };
+  } else if (kind === "watch") {
+    const goal = item.target * 1000, taps = [];
+    for (const [pid, a] of Object.entries(got)) {
+      const ms = Number(a && a.v);
+      if (!Number.isFinite(ms) || ms <= 0) continue;
+      const diff = Math.round(Math.abs(ms - goal));
+      taps.push({ pid, ms: Math.round(ms), diff, pts: Math.round(1000 * Math.max(0, 1 - diff / 2500)) });
+    }
+    taps.sort((a, b) => a.diff - b.diff);
+    if (taps.length && taps[0].pts > 0) taps.filter((t) => t.diff === taps[0].diff).forEach((t) => { t.best = true; t.pts += 250; });
+    taps.forEach((t) => add(t.pid, t.pts));
+    reveal = { target: item.target, taps };
   } else if (kind === "fake") {
     const votes = item.got[1] || {};
     const options = item.options.map((o) => ({ ...o, voters: [] }));
@@ -509,6 +560,23 @@ function doReveal() {
   const { startedAt, deadline, ...rest } = state;
   setState({ ...rest, phase: "reveal", reveal });
   sfx.reveal();
+}
+
+// Number guesses (Closest guess, Quick count): the three closest score most, and exact answers get a bonus.
+function rankGuesses(got, answer, add) {
+  const list = [];
+  for (const [pid, a] of Object.entries(got)) {
+    const v = Number(a && a.v);
+    if (Number.isFinite(v)) list.push({ pid, v, diff: Math.abs(v - answer) });
+  }
+  list.sort((a, b) => a.diff - b.diff);
+  list.forEach((g) => {
+    g.rank = 1 + list.filter((o) => o.diff < g.diff).length;
+    g.pts = ({ 1: 1000, 2: 600, 3: 400 })[g.rank] || 100;
+    if (g.diff === 0) g.pts += 500;
+    add(g.pid, g.pts);
+  });
+  return list;
 }
 
 function board() {
@@ -589,8 +657,9 @@ function renderStatus() {
   if (INPUT.has(ph)) {
     const ids = onlineIds();
     const n = ids.filter((p) => answers[p] != null).length;
+    const done = ph === "write" ? "written" : ph === "pick" ? "voted" : state.kind === "reflex" ? "tapped" : state.kind === "watch" ? "stopped" : "answered";
     statusEl.innerHTML = `<ul class="answered" aria-hidden="true">${ids.map((p) => `<li class="${answers[p] != null ? "in" : ""}" title="${esc(person(p).name)}">${esc(person(p).avatar)}</li>`).join("")}</ul>` +
-      `<span class="answered-n">${n} of ${ids.length} ${ph === "write" ? "written" : ph === "pick" ? "voted" : "answered"}</span>`;
+      `<span class="answered-n">${n} of ${ids.length} ${done}</span>`;
   } else if (ph === "lobby") {
     statusEl.innerHTML = db && db.mode === "practice" ? `<span class="answered-n">Practice mode</span>` : "";
   } else statusEl.innerHTML = "";
@@ -601,7 +670,9 @@ function renderStage() {
   // and late events such as a photo finishing its decryption must not wipe it.
   if (!db || state.phase === "loading") return;
   // Animate only when the screen moves on, not when it redraws in place (a player joining, a setting changing).
-  const sig = state.seq + ":" + state.phase + ":" + (noseHidden ? 1 : 0);
+  // The next part of the same question (the pile appearing, the clock freezing) swaps in instantly.
+  shownSub = subPhase(state, db.now());
+  const sig = state.seq + ":" + state.phase;
   const moved = sig !== lastSig;
   stageEl.classList.remove("enter");
   stageEl.innerHTML = stageHTML();
@@ -621,6 +692,9 @@ function stageHTML() {
   if (ph === "reveal") return revealHTML();
   if (k === "trivia") return `<h1 class="q">${esc(q.text)}</h1>${withPhotos(q.photos, tilesHTML(q.options))}`;
   if (k === "nose") return noseAskHTML();
+  if (k === "reflex") return `<div class="intro"><div class="big-icon">📱</div><h1>Eyes on your phone!</h1><p>When it turns gold and rings its bell, tap it as fast as you can. Too early and you’re out.</p></div>`;
+  if (k === "watch") return watchAskHTML();
+  if (k === "count") return countAskHTML();
   if (k === "closest") return `<h1 class="q huge">${esc(q.text)}</h1><p class="under muted">Type your guess${q.unit ? ` (in ${esc(q.unit)})` : ""} on your phone.</p>`;
   if (k === "fake" && ph === "write") return `<h1 class="q huge">${blanks(q.text)}</h1><p class="under muted">Write a believable fake answer on your phone. If you know the real one, keep it to yourself!</p>`;
   if (k === "fake" && ph === "pick") return `<h1 class="q">${blanks(q.text)}</h1><div class="opts">${q.options.map((o) => `<div class="opt"><span class="tx">${esc(o.text)}</span></div>`).join("")}</div><p class="under muted">Which one is real? Vote on your phone.</p>`;
@@ -650,41 +724,54 @@ function lobbyHTML() {
   const shortUrl = (joinBase.host + joinBase.pathname).replace(/\/$/, "");
   const ids = playerIds();
   const practice = db.mode === "practice";
+  // Only a player who just joined pops in; everyone else stays still when the lobby redraws.
   const list = ids.length
     ? ids.map((p) => {
-      const pl = players[p], done = !!about[p];
-      return `<li class="${pl.online === false ? "off" : ""}"><span class="avatar">${esc(pl.avatar)}</span><span class="nm">${esc(pl.name)}</span><span class="st">${done ? "Ready ✓" : "Answering questions ✍️"}</span><button class="x" data-act="kick" data-pid="${esc(p)}" aria-label="Remove ${esc(pl.name)}">✕</button></li>`;
+      const pl = players[p], done = !!about[p], fresh = !popped.has(p);
+      popped.add(p);
+      return `<li class="${pl.online === false ? "off" : ""}${fresh ? " new" : ""}"><span class="avatar">${esc(pl.avatar)}</span><span class="nm">${esc(pl.name)}</span><span class="st">${done ? "Ready ✓" : "Answering questions ✍️"}</span><button class="x" data-act="kick" data-pid="${esc(p)}" aria-label="Remove ${esc(pl.name)}">✕</button></li>`;
     }).join("")
     : `<li class="empty" style="grid-column:1/-1;background:none;border:0">Waiting for the first elf to join…</li>`;
-  const rounds = ROUND_ORDER.map((k) => {
-    const r = ROUNDS[k], s = settings[k], top = roundMax(k), n = Math.min(s.n, top);
+  const c = cfg();
+  const rounds = party().order.map((k) => {
+    const r = ROUNDS[k], s = c[k], top = roundMax(k), n = Math.min(s.n, top);
     return `<li class="${s.on ? "" : "off"}"><button class="tg" data-act="toggle" data-k="${k}" aria-pressed="${s.on}" aria-label="${esc(r.name)}">${s.on ? "✓" : ""}</button>` +
       `<span class="rn">${r.icon} ${esc(r.name)}</span><span class="stepper"><button data-act="dec" data-k="${k}" aria-label="Fewer questions" ${n <= 1 ? "disabled" : ""}>−</button><span>${n}</span>` +
       `<button data-act="inc" data-k="${k}" aria-label="More questions" ${n >= top ? "disabled" : ""}>+</button></span></li>`;
   }).join("");
   const notes = [];
   const authors = Object.keys(about).filter((p) => players[p] && Object.values(about[p] || {}).some((e) => e && e.a));
-  if (settings.who.on && ids.length && authors.length < 2) notes.push("“Who said that?” needs at least 2 players to answer the joining questions.");
-  if (settings.vote.on && ids.length && ids.length < 3) notes.push("“Most likely to…” needs at least 3 players.");
+  if (c.who.on && ids.length && authors.length < 2) notes.push("“Who said that?” needs at least 2 players to answer the joining questions.");
+  if (c.vote.on && ids.length && ids.length < 3) notes.push("“Most likely to…” needs at least 3 players.");
+  for (const k of party().order) {
+    if (ROUNDS[k].pool && c[k].on && !poolSize(ROUNDS[k].pool)) notes.push(`${ROUNDS[k].name} has no questions yet, so it’ll be skipped.`);
+  }
+  const switcher = `<div class="party" role="group" aria-label="Which party">${Object.entries(PARTIES).map(([pk, p]) =>
+    `<button data-act="party" data-party="${pk}" aria-pressed="${pk === settings.party}">${p.icon} ${esc(p.short)}</button>`).join("")}</div>`;
   return `<div class="lobby">
     <section class="join card">
       <h1 class="logo">${GAME_NAME}</h1>
+      <p class="party-name">${party().icon} ${esc(party().name)}</p>
       <ol class="steps"><li>On your phone, scan the code or go to <strong>${esc(shortUrl)}</strong></li><li>Then enter this code:</li></ol>
       <div class="bigcode" aria-label="Room code ${code.split("").join(" ")}">${esc(code)}</div>
       ${practice ? `<p class="practice">Practice mode: phones can’t join yet. Open phone tabs in this browser to try it out.<br><button class="btn small" data-act="phone" style="margin-top:.5em">Open a phone tab</button></p>` : qrSVG(url)}
     </section>
     <section class="crowd">
       <h2>Players <span class="muted">${ids.length}</span></h2>
-      <ul class="players">${list}</ul>
-      <div class="rounds card"><h3>Rounds and questions</h3><ul>${rounds}</ul>${notes.map((n) => `<p class="warn">${esc(n)}</p>`).join("")}${photoNote()}</div>
+      <ul class="players${ids.length > 10 ? " many" : ""}">${list}</ul>
+      <div class="rounds card"><div class="rounds-h"><h3>Rounds and questions</h3>${switcher}</div><ul style="grid-template-rows:repeat(${Math.ceil(party().order.length / 2)},auto)">${rounds}</ul>${notes.map((n) => `<p class="warn">${esc(n)}</p>`).join("")}${photoNote()}</div>
     </section>
   </div>`;
 }
 
+// Only mentions photos this party's questions use, so the friends' lobby doesn't advertise the family's.
 function photoNote() {
   if (!photos.exists) return "";
-  if (photos.unlocked) return `<p class="photo-note">📷 ${plural(photos.count, "family photo")} unlocked on this screen</p>`;
-  return `<p class="photo-note">🔒 ${plural(photos.count, "family photo")} locked <button class="btn small" data-act="unlock">Unlock</button></p>`;
+  const pools = party().order.map((k) => ROUNDS[k].pool).filter(Boolean);
+  const names = new Set((content.trivia || []).filter((x) => pools.some((p) => x[p])).flatMap((x) => x.photos || []));
+  if (!names.size) return "";
+  if (photos.unlocked) return `<p class="photo-note">📷 ${plural(names.size, "photo")} unlocked on this screen</p>`;
+  return `<p class="photo-note">🔒 ${plural(names.size, "photo")} locked <button class="btn small" data-act="unlock">Unlock</button></p>`;
 }
 
 function qrSVG(text) {
@@ -705,13 +792,35 @@ function introHTML() {
     (r.mult > 1 ? `<span class="badge">Double points</span>` : "") + `<p>${esc(r.how)}</p>${skipped}</div>`;
 }
 
+// A number that counts down to a moment on the shared clock; the timer loop keeps it current.
+function countdown(at, cls = "count") { return `<span class="${cls}" data-count-to="${at}">${Math.max(1, Math.ceil((at - db.now()) / 1000))}</span>`; }
+
 function noseAskHTML() {
-  const q = state.q, left = state.startedAt + NOSE_PREVIEW_MS - db.now();
-  const showing = left > 0 && !noseHidden;
+  const q = state.q, showing = shownSub === "show";
   const box = `<div class="deerbox"><svg viewBox="0 0 100 100" aria-hidden="true">${showing ? deerSVG(q.pose) : ""}</svg>` +
-    (showing ? `<span class="count" id="nosecount">${Math.ceil(left / 1000)}</span>` : `<div class="veil"><div><span class="ic">🙈</span>Blindfolds on!</div></div>`) + `</div>`;
+    (showing ? countdown(state.startedAt + NOSE_PREVIEW_MS) : `<div class="veil"><div><span class="ic">🙈</span>Blindfolds on!</div></div>`) + `</div>`;
   return `<div class="split">${box}<div class="side"><h2>${showing ? "Remember where his nose goes…" : "Tap where the nose goes!"}</h2>` +
     `<p>${showing ? "He’s about to vanish." : "Put Rudolph’s nose back on your phone, then tap “Pin it.”"}</p></div></div>`;
+}
+
+function watchAskHTML() {
+  const q = state.q, sub = shownSub;
+  const clock = sub === "ready" ? countdown(q.goAt, "") : sub === "run" ? `<span data-clock-from="${q.goAt}">0.00</span>` : `<span class="frozen">❄️ ?.??</span>`;
+  const line = sub === "ready" ? "Get ready…" : sub === "run" ? "The clock is running!" : "The clock froze over. Keep counting in your head, then tap Stop on your phone.";
+  return `<p class="prompt">Stop the clock at exactly</p><p class="answer-big">${q.target}<small>seconds</small></p>` +
+    `<div class="clock">${clock}</div><p class="under muted">${line}</p>`;
+}
+
+function countAskHTML() {
+  const q = state.q, what = `${esc(q.e)} ${esc(q.many)}`, sub = shownSub;
+  if (sub === "ready") {
+    return `<p class="prompt">Get ready to count the</p><h1 class="q huge">${what}</h1><p class="clock">${countdown(state.startedAt + COUNT_LEAD_MS, "")}</p>`;
+  }
+  if (sub === "show") {
+    const item = plan && plan.rounds[plan.r] && plan.rounds[plan.r].items[plan.i];
+    return `<div class="scene">${item && item.scene ? sceneSVG(item.scene) : ""}${countdown(state.startedAt + COUNT_LEAD_MS + COUNT_SHOW_MS)}</div>`;
+  }
+  return `<h1 class="q huge">How many ${what} did you see?</h1><p class="under muted">Type your answer on your phone.</p>`;
 }
 
 function revealHTML() {
@@ -737,6 +846,25 @@ function revealHTML() {
       (rv.fact ? `<p class="under fact" style="margin:0 0 .8em">${esc(rv.fact)}</p>` : "") +
       (list ? `<ol class="ranked" style="max-width:34em;margin:0 auto;width:100%">${list}</ol>` : `<p class="under muted">Nobody guessed.</p>`);
   }
+  if (k === "count") {
+    const list = (rv.guesses || []).slice(0, 6).map((g) => `<li class="${g.rank === 1 ? "top" : ""}"><span class="rk">${g.rank}</span><span class="avatar">${esc(person(g.pid).avatar)}</span><span class="nm">${esc(person(g.pid).name)}<small>${points(g.v)}${g.diff === 0 ? " · exact! 🎯" : ` · off by ${points(g.diff)}`}</small></span><span class="pt">+${points(pts[g.pid] || 0)}</span></li>`).join("");
+    return `<div class="split wide"><div class="scene">${rv.scene ? sceneSVG(rv.scene, true) : ""}</div><div class="side">` +
+      `<div class="prompt" style="text-align:left;margin:0">There were</div><div class="answer-big" style="text-align:left;margin:0">${rv.answer}<small>${esc(rv.e)} ${esc(rv.answer === 1 ? rv.one : rv.many)}</small></div>` +
+      (list ? `<ol class="ranked">${list}</ol>` : `<p class="muted">Nobody guessed.</p>`) + `</div></div>`;
+  }
+  if (k === "reflex") {
+    const taps = rv.taps || [];
+    const list = taps.slice(0, 8).map((t, i) => `<li class="${t.best ? "top" : ""}"><span class="rk">${i + 1}</span><span class="avatar">${esc(person(t.pid).avatar)}</span><span class="nm">${esc(person(t.pid).name)}<small>${seconds(t.ms, 3)}</small></span><span class="pt">+${points(pts[t.pid] || 0)}</span></li>`).join("");
+    return `<p class="prompt">Sleigh bell reflexes</p><p class="reveal-who">${taps.length ? `⚡ ${tag(taps[0].pid)} <span class="muted" style="font-weight:600">${seconds(taps[0].ms, 3)}</span>` : "Nobody tapped in time!"}</p>` +
+      (list ? `<ol class="ranked" style="max-width:34em;margin:0 auto;width:100%">${list}</ol>` : "") +
+      (rv.early.length ? `<p class="under">Jumped the gun: ${faces(rv.early)}</p>` : "");
+  }
+  if (k === "watch") {
+    const taps = rv.taps || [], goal = rv.target * 1000;
+    const list = taps.slice(0, 8).map((t, i) => `<li class="${t.best ? "top" : ""}"><span class="rk">${i + 1}</span><span class="avatar">${esc(person(t.pid).avatar)}</span><span class="nm">${esc(person(t.pid).name)}<small>${seconds(t.ms)} · ${t.diff < 5 ? "spot on! 🎯" : `${seconds(t.diff)} ${t.ms < goal ? "early" : "late"}`}</small></span><span class="pt">+${points(pts[t.pid] || 0)}</span></li>`).join("");
+    return `<p class="prompt">Stop the clock at exactly</p><p class="answer-big">${rv.target}<small>seconds</small></p>` +
+      (taps.length ? `<p class="reveal-who" style="font-size:1.5em">Closest: ${tag(taps[0].pid)}</p><ol class="ranked" style="max-width:34em;margin:0 auto;width:100%">${list}</ol>` : `<p class="under muted">Nobody stopped the clock.</p>`);
+  }
   if (k === "fake") {
     const opts = (rv.options || []).map((o) => {
       const by = o.truth ? `<span class="tag">✓ The real answer</span>` : o.house ? "A house fake 🎅" : o.authors.length ? `Fake by ${o.authors.map(tag).join(", ")}` : "";
@@ -761,7 +889,9 @@ function revealHTML() {
 
 function boardHTML(list) {
   const max = Math.max(1, ...list.map((b) => b.score));
-  return `<ol class="board">${list.slice(0, 10).map((b, i) => `<li class="${i === 0 && b.score > 0 ? "lead" : ""}"><span class="rk">${i + 1}</span><span class="avatar">${esc(person(b.pid).avatar)}</span><span class="nm">${esc(person(b.pid).name)}</span><span class="track"><i style="width:${(b.score / max) * 100}%"></i></span><span class="pt">${points(b.score)}</span><span class="dl">${b.delta ? "+" + points(b.delta) : ""}</span></li>`).join("")}</ol>`;
+  // Everyone gets a line. Past 10 players the board splits into two columns, so it still fits.
+  const two = list.length > 10;
+  return `<ol class="board${two ? " two" : ""}"${two ? ` style="grid-template-rows:repeat(${Math.ceil(list.length / 2)},auto)"` : ""}>${list.map((b, i) => `<li class="${i === 0 && b.score > 0 ? "lead" : ""}"><span class="rk">${i + 1}</span><span class="avatar">${esc(person(b.pid).avatar)}</span><span class="nm">${esc(person(b.pid).name)}</span><span class="track"><i style="width:${(b.score / max) * 100}%"></i></span><span class="pt">${points(b.score)}</span><span class="dl">${b.delta ? "+" + points(b.delta) : ""}</span></li>`).join("")}</ol>`;
 }
 
 function scoresHTML() {
@@ -781,19 +911,24 @@ function finalHTML() {
 setInterval(() => {
   if (!db || !INPUT.has(state.phase) || !state.deadline) { timerEl.textContent = ""; return; }
   const now = db.now(), left = state.deadline - now, secs = Math.max(0, Math.ceil(left / 1000));
-  timerEl.textContent = secs;
+  timerEl.textContent = state.hideTimer ? "" : secs;
   timerEl.classList.toggle("low", secs <= 5);
   if (secs !== lastSecond) {
     lastSecond = secs;
-    if (secs > 0 && secs <= 5) sfx.tick(secs === 1);
+    if (secs > 0 && secs <= 5 && !state.hideTimer) sfx.tick(secs === 1);
   }
-  if (state.kind === "nose" && state.phase === "ask") {
-    const c = document.getElementById("nosecount"), pl = state.startedAt + NOSE_PREVIEW_MS - now;
-    if (c && pl > 0) c.textContent = Math.ceil(pl / 1000);
-    if (pl <= 0 && !noseHidden) { noseHidden = true; renderStage(); }
-  }
+  // Move on to the next part of the question (the reindeer vanishing, the pile appearing, the clock freezing).
+  if (subPhase(state, now) !== shownSub) renderStage();
+  document.querySelectorAll("[data-count-to]").forEach((el) => { el.textContent = Math.max(1, Math.ceil((+el.dataset.countTo - now) / 1000)); });
   if (left <= 0 && answersReady && endingKey !== state.key) { endingKey = state.key; endStage(); }
 }, 200);
+
+// Santa's stopwatch: the running clock, smooth while it's visible.
+(function clockFrame() {
+  const el = db && document.querySelector("[data-clock-from]");
+  if (el) el.textContent = (Math.max(0, db.now() - +el.dataset.clockFrom) / 1000).toFixed(2);
+  requestAnimationFrame(clockFrame);
+})();
 
 // ---------- input ----------
 
@@ -808,12 +943,13 @@ document.addEventListener("click", async (e) => {
   const act = t.dataset.act, k = t.dataset.k;
   if (act === "reload") location.reload();
   else if (act === "mute") { sfx.toggle(); sfx.unlock(); renderTop(); }
-  else if (act === "toggle") { settings[k].on = !settings[k].on; saveSettings(); renderStage(); }
+  else if (act === "toggle") { cfg()[k].on = !cfg()[k].on; saveSettings(); renderStage(); }
+  else if (act === "party" && PARTIES[t.dataset.party]) { settings.party = t.dataset.party; saveSettings(); renderStage(); }
   else if (act === "inc" || act === "dec") {
-    const top = roundMax(k);
-    const n = Math.max(1, Math.min(top, Math.min(settings[k].n, top) + (act === "inc" ? 1 : -1)));
-    // Family trivia turned all the way up means "all of them", so questions added later are included.
-    settings[k].n = ROUNDS[k].pool === "family" && n >= top ? ROUNDS[k].max : n;
+    const top = roundMax(k), s = cfg()[k];
+    const n = Math.max(1, Math.min(top, Math.min(s.n, top) + (act === "inc" ? 1 : -1)));
+    // A pool round turned all the way up means "all of them", so questions added later are included.
+    s.n = ROUNDS[k].pool && n >= top ? ROUNDS[k].max : n;
     saveSettings(); renderStage();
   } else if (act === "kick") {
     const pid = t.dataset.pid;

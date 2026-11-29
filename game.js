@@ -5,7 +5,9 @@ import { firebaseConfig } from "./firebase-config.js";
 const FIREBASE_VERSION = "13.4.0";
 
 export const GAME_NAME = "Merry Quizmas";
-export const AVATARS = ["🎅", "🤶", "🧝", "🦌", "⛄", "🎄", "🍪", "🎁", "🐧", "🔔", "⭐", "🧦", "🍬", "🧸", "🛷", "🧣"];
+// Each player in a room gets a different one, so there are enough for a big party.
+export const AVATARS = ["🎅", "🤶", "🧝", "🦌", "⛄", "🎄", "🍪", "🎁", "🐧", "🔔", "⭐", "🧦", "🍬", "🧸", "🛷", "🧣",
+  "🦊", "🦉", "🐻", "🐰", "🦔", "🧤", "🎿", "🎶", "🍫", "🥛", "🧁", "🍭", "🎀", "🥨"];
 // Answer tiles. Colours were checked for colour-blind separation on the dark TV background;
 // each tile also has its own icon and text, so colour is never the only cue.
 export const CHOICES = [
@@ -18,8 +20,8 @@ export const NAME_MAX = 14;
 export const CODE_RE = /^[A-Z]{4}$/;
 const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels, so a room code can't spell a word
 
-// Every round the host can turn on, in the order they're played.
-// "kind" is the game mechanic; "final" is trivia worth double.
+// Every round the host can turn on. "kind" is the game mechanic; "final" is trivia worth double.
+// Rounds with a "pool" use only the trivia questions marked with that word ("family": true, "friends": true).
 export const ROUNDS = {
   trivia: { kind: "trivia", name: "Christmas trivia", icon: "🎄", n: 6, max: 12,
     how: "Pick the right answer on your phone. The faster you answer, the more points you get." },
@@ -27,22 +29,57 @@ export const ROUNDS = {
     how: "Rudolph has lost his nose! He appears for 3 seconds, then vanishes. Tap where his nose should go. The closer you are, the more points you get." },
   closest: { kind: "closest", name: "Closest guess", icon: "🎯", n: 4, max: 10,
     how: "Type a number. The three closest guesses score, and an exact answer earns a bonus." },
+  reflex: { kind: "reflex", name: "Sleigh bell reflexes", icon: "🔔", n: 3, max: 6,
+    how: "Watch your phone. When it turns gold and rings its bell, tap it as fast as you can. Tap too early and you get nothing." },
+  count: { kind: "count", name: "Quick count", icon: "👀", n: 3, max: 6,
+    how: "The TV flashes a pile of Christmas things for 5 seconds. Count the ones it asks for, then type how many you saw. The closest guesses score." },
+  watch: { kind: "watch", name: "Santa’s stopwatch", icon: "⏱️", n: 2, max: 6,
+    how: "Stop the clock at exactly the time on the screen. The clock freezes over after 3 seconds, so you’ll have to count in your head." },
   fake: { kind: "fake", name: "Fake fact", icon: "🤥", n: 4, max: 10,
     how: "Every tradition here is real. First, write a fake answer to fool everyone. Then find the real one among the fakes." },
   who: { kind: "who", name: "Who said that?", icon: "🕵️", n: 6, max: 12,
     how: "Remember the questions you answered when you joined? Guess who wrote each answer. You score when people guess wrong about yours." },
   vote: { kind: "vote", name: "Most likely to…", icon: "🏆", n: 4, max: 10,
     how: "Vote for someone in the room. If you vote with the crowd, you score." },
-  // For Family trivia, 99 means "every family question". The lobby's counter stops at however many exist.
+  // For the pool rounds, 99 means "every question in the pool". The lobby's counter stops at however many exist.
   family: { kind: "trivia", pool: "family", name: "Family trivia", icon: "🏡", n: 99, max: 99,
     how: "Every question is about this family, and some come with photos. The faster you answer, the more points you get." },
+  friends: { kind: "trivia", pool: "friends", name: "Friends trivia", icon: "🥂", n: 99, max: 99,
+    how: "Every question is about this group of friends. The faster you answer, the more points you get." },
   final: { kind: "trivia", name: "Final trivia", icon: "✨", n: 4, max: 10, mult: 2,
     how: "Last round, and every answer is worth double. Anyone can still win." },
 };
-export const ROUND_ORDER = ["trivia", "nose", "closest", "fake", "who", "vote", "family", "final"];
+// The game is played at two parties. Each has its own trivia round, its own order and its own lobby settings.
+// "n" overrides a round's default number of questions for that party.
+const ORDER = (own) => ["trivia", "nose", "closest", "reflex", "fake", "count", "who", "watch", "vote", own, "final"];
+export const PARTIES = {
+  family: { name: "Family Christmas", short: "Family", icon: "🏡", order: ORDER("family") },
+  // About 15 people, so every round is a little shorter.
+  friends: { name: "Friends Christmas", short: "Friends", icon: "🥂", order: ORDER("friends"),
+    n: { trivia: 5, nose: 2, closest: 3, reflex: 3, fake: 3, count: 2, who: 5, watch: 2, vote: 4, final: 4 } },
+};
+export const POOLS = Object.values(ROUNDS).filter((r) => r.pool).map((r) => r.pool);
 
-export const DURATION = { trivia: 20, nose: 18, closest: 25, write: 50, fakevote: 30, who: 25, vote: 20 };
+// Seconds to answer. Rounds with a lead-in (count, watch, reflex) add their own time on top.
+export const DURATION = { trivia: 20, nose: 18, closest: 25, count: 20, write: 50, fakevote: 30, who: 25, vote: 20 };
 export const NOSE_PREVIEW_MS = 3000;
+export const COUNT_LEAD_MS = 3000, COUNT_SHOW_MS = 5000; // "get ready", then the pile shows for 5 seconds
+export const WATCH_LEAD_MS = 3000, WATCH_SHOW_MS = 3000; // 3-2-1, then the clock is visible for 3 seconds
+export const REFLEX_WINDOW_MS = 5000; // how long the bell rings before the question ends
+export const MAX_FAKES = 8; // players' fakes shown in Fake fact, so a big party doesn't get a wall of options
+
+// The part of a question that's showing right now. The TV and the phones both work it out from the
+// shared clock, so they change together without any extra messages.
+export function subPhase(st, now) {
+  if (!st || st.phase !== "ask" || !st.q) return "";
+  const t = now - st.startedAt;
+  if (st.kind === "nose") return t < NOSE_PREVIEW_MS ? "show" : "hide";
+  if (st.kind === "count") return t < COUNT_LEAD_MS ? "ready" : t < COUNT_LEAD_MS + COUNT_SHOW_MS ? "show" : "hide";
+  if (st.kind === "watch") return now < st.q.goAt ? "ready" : now < st.q.goAt + WATCH_SHOW_MS ? "run" : "hide";
+  if (st.kind === "reflex") return now < st.q.goAt ? "wait" : "go";
+  return "";
+}
+export function seconds(ms, places = 2) { return (ms / 1000).toFixed(places) + " s"; }
 
 // ---------- small helpers ----------
 
@@ -94,7 +131,8 @@ export function numText(n, unit) {
 // database can be missing "nobody" lists. Put them back before anything calls .length or .includes.
 export function fillLists(rv) {
   const list = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []);
-  const out = { ...rv, right: list(rv.right), winners: list(rv.winners), pins: list(rv.pins), guesses: list(rv.guesses), counts: rv.counts || {} };
+  const out = { ...rv, right: list(rv.right), winners: list(rv.winners), pins: list(rv.pins), guesses: list(rv.guesses),
+    taps: list(rv.taps), early: list(rv.early), counts: rv.counts || {} };
   if (rv.options) out.options = list(rv.options).map((o) => (typeof o === "object" && o ? { ...o, authors: list(o.authors), voters: list(o.voters) } : o));
   return out;
 }
@@ -149,6 +187,42 @@ export function deerSVG(pose) {
 }
 export function noseSVG(x, y, r = 3.6, cls = "") {
   return `<g class="nose ${cls}"><circle cx="${x * 100}" cy="${y * 100}" r="${r}" fill="#E0233C"/><circle cx="${x * 100 - r * 0.35}" cy="${y * 100 - r * 0.35}" r="${r * 0.32}" fill="#FFB3BC"/></g>`;
+}
+
+// ---------- Quick count: a pile of Christmas things (emoji in a 160 × 90 box) ----------
+
+export const COUNTABLES = [
+  { e: "🍪", one: "cookie", many: "cookies" }, { e: "🎁", one: "present", many: "presents" },
+  { e: "⛄", one: "snowman", many: "snowmen" }, { e: "🦌", one: "reindeer", many: "reindeer" },
+  { e: "🔔", one: "bell", many: "bells" }, { e: "⭐", one: "star", many: "stars" },
+  { e: "🧦", one: "stocking", many: "stockings" }, { e: "🍬", one: "candy", many: "candies" },
+  { e: "🎄", one: "tree", many: "trees" }, { e: "🧸", one: "teddy bear", many: "teddy bears" },
+  { e: "🎅", one: "Santa", many: "Santas" }, { e: "🐧", one: "penguin", many: "penguins" },
+];
+// The first kind is the one to count; the other two are there to get in the way.
+// Each item sits in its own cell of a 15 × 8 grid, so nothing overlaps.
+export function makeScene(avoid) {
+  const kinds = shuffle(COUNTABLES.filter((c) => c.e !== avoid)).slice(0, 3);
+  const rnd = (n) => Math.floor(Math.random() * n), wob = (n) => (Math.random() * 2 - 1) * n;
+  const counts = [12 + rnd(25), 6 + rnd(15), 4 + rnd(13)];
+  const COLS = 15, ROWS = 8, cells = shuffle([...Array(COLS * ROWS).keys()]);
+  const items = [];
+  counts.forEach((n, k) => {
+    for (let i = 0; i < n; i++) {
+      const cell = cells[items.length], col = cell % COLS, row = Math.floor(cell / COLS);
+      items.push([k, +((col + 0.5) * (160 / COLS) + wob(1.6)).toFixed(1), +((row + 0.5) * (90 / ROWS) + wob(1.6)).toFixed(1),
+        Math.round(wob(25)), +(6.4 + Math.random() * 2).toFixed(1)]);
+    }
+  });
+  return { kinds: kinds.map((k) => k.e), one: kinds[0].one, many: kinds[0].many, count: counts[0], items: shuffle(items) };
+}
+// highlight: ring the ones that counted and fade the rest (for the reveal).
+export function sceneSVG(scene, highlight = false) {
+  const items = Array.isArray(scene.items) ? scene.items : Object.values(scene.items || {});
+  const kinds = Array.isArray(scene.kinds) ? scene.kinds : Object.values(scene.kinds || {});
+  return `<svg viewBox="0 0 160 90" role="img" aria-label="A pile of Christmas things">${items.map(([k, x, y, r, s]) =>
+    (highlight && k === 0 ? `<circle cx="${x}" cy="${y}" r="${(s * 0.66).toFixed(1)}" class="hl"/>` : "") +
+    `<text x="${x}" y="${y}" font-size="${s}" transform="rotate(${r} ${x} ${y})"${highlight && k !== 0 ? ' opacity=".2"' : ""}>${kinds[k]}</text>`).join("")}</svg>`;
 }
 
 // ---------- live sync ----------

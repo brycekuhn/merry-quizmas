@@ -4,7 +4,11 @@
 
 **📺 The TV opens: [brycekuhn.github.io/merry-quizmas/tv.html](https://brycekuhn.github.io/merry-quizmas/tv.html)**
 
-A Christmas party game for about 10 people. One screen (a TV or laptop) runs the game. Everyone plays on their phone. Nobody installs anything or makes an account.
+A Christmas party game for a family or a big group of friends (it’s been tried with 15 players). One screen (a TV or laptop) runs the game. Everyone plays on their phone. Nobody installs anything or makes an account.
+
+## Two parties
+
+The lobby has a **🏡 Family / 🥂 Friends** switch. Each party plays its own trivia round (Family trivia or Friends trivia), and the other party never sees those questions. Each party also keeps its own round settings. Friends starts with fewer questions per round, because it’s set up for about 15 people.
 
 ## The rounds
 
@@ -13,13 +17,17 @@ A Christmas party game for about 10 people. One screen (a TV or laptop) runs the
 | 🎄 Christmas trivia | Multiple choice. Faster right answers score more. |
 | 🦌 Pin the nose on the reindeer | Rudolph appears for 3 seconds, then vanishes. Tap where his nose goes. The TV then shows everyone’s noses on him at once. |
 | 🎯 Closest guess | Type a number or a year. The three closest score, and exact answers get a bonus. |
-| 🤥 Fake fact | A real but strange tradition with a blank. Everyone writes a fake answer, then tries to find the real one. Fooling people scores. |
+| 🔔 Sleigh bell reflexes | Every phone waits, then turns gold and rings at the same moment. The fastest tap wins. Tap early and you get nothing. |
+| 🤥 Fake fact | A real but strange tradition with a blank. Everyone writes a fake answer, then tries to find the real one. Fooling people scores. With a big group, the TV shows 8 of the fakes. |
+| 👀 Quick count | The TV flashes a pile of Christmas things for 5 seconds. Everyone guesses how many of one kind there were. |
 | 🕵️ Who said that? | While waiting in the lobby, each phone asks two questions about its player. Later, everyone guesses who wrote each answer. |
+| ⏱️ Santa’s stopwatch | Stop the clock at an exact time, like 9 seconds. The clock freezes over after 3 seconds, so you have to count in your head. |
 | 🏆 Most likely to… | Vote for someone in the room. Voting with the crowd scores. |
-| 🏡 Family trivia | Questions about the family, some with photos. It uses every question marked `"family"` in `content.json`. |
+| 🏡 Family trivia | Family party only. Questions about the family, some with photos. It uses every question marked `"family"` in `content.json`. |
+| 🥂 Friends trivia | Friends party only. It uses every question marked `"friends"` in `content.json`. |
 | ✨ Final trivia | Trivia worth double points. |
 
-In the lobby, the host can turn rounds on or off and choose how many questions each has. The game avoids repeating questions from earlier games on the same TV until it runs out.
+In the lobby, the host can turn rounds on or off and choose how many questions each has. The game avoids repeating questions from earlier games on the same TV until it runs out. Each player gets their own emoji, so faces on the TV never repeat.
 
 ## Running a game
 
@@ -50,16 +58,16 @@ GitHub Pages serves the site straight from the root of the `main` branch, with n
 
 Everything lives in [`content.json`](content.json):
 
-- **trivia:** the first answer in `a` is the correct one. The game shuffles them. Add `"family": true` to put a question in the Family trivia round instead of the regular trivia rounds.
+- **trivia:** the first answer in `a` is the correct one. The game shuffles them. Add `"family": true` to put a question in the Family trivia round, or `"friends": true` for the Friends trivia round, instead of the regular trivia rounds.
 - **closest:** `answer` is a number. Add `unit` (like `"gifts"`), or leave it off for years.
 - **fake:** `___` marks the blank. `accept` lists other ways of writing the real answer, so a player can’t submit the truth as a fake. `decoys` are fakes the game adds when there are only a few players.
 - **superlatives** and **aboutYou:** plain lists of prompts.
 
-Family in-jokes are where this game shines, so add your own.
+In-jokes are where this game shines, so add your own.
 
-## Family photos
+## Photos
 
-A trivia question can show photos on the TV, either with the question or at the reveal. Because this repo is public, the photos are published **encrypted**. The TV asks for the family photo password once (the **Unlock** button in the lobby), remembers it, and decrypts the photos itself. Phones never load them.
+A trivia question can show photos on the TV, either with the question or at the reveal. Because this repo is public, the photos are published **encrypted**. The TV asks for the photo password once (the **Unlock** button in the lobby), remembers it, and decrypts the photos itself. Phones never load them. One password covers every photo, for either party, and the lobby only mentions the photos the chosen party’s questions use.
 
 To add a photo:
 

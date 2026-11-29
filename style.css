@@ -67,14 +67,14 @@ body.tv {
   height: 100vh; overflow: hidden;
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.tv .top, .tv .stage, .tv .foot { position: relative; z-index: 1; }
-.tv .top { display: flex; align-items: center; gap: 1em; padding: 0.8em 1.4em 0; min-height: 3.2em; }
-.tv .top .logo { font-size: 1.6em; }
-.tv .top .where { flex: 1; text-align: center; color: var(--muted); font-weight: 500; }
-.tv .top .where strong { color: var(--snow); font-weight: 600; }
-.tv .top .room { background: var(--night-2); border: 1px solid var(--line); border-radius: 999px; padding: 0.25em 0.8em; font-weight: 600; color: var(--muted); }
-.tv .top .room b { color: var(--gold); letter-spacing: 0.12em; }
-.tv .top .tools { display: flex; gap: 0.5em; }
+.tv header.top, .tv .stage, .tv .foot { position: relative; z-index: 1; }
+.tv header.top { display: flex; align-items: center; gap: 1em; padding: 0.8em 1.4em 0; min-height: 3.2em; }
+.tv header.top .logo { font-size: 1.6em; }
+.tv header.top .where { flex: 1; text-align: center; color: var(--muted); font-weight: 500; }
+.tv header.top .where strong { color: var(--snow); font-weight: 600; }
+.tv header.top .room { background: var(--night-2); border: 1px solid var(--line); border-radius: 999px; padding: 0.25em 0.8em; font-weight: 600; color: var(--muted); }
+.tv header.top .room b { color: var(--gold); letter-spacing: 0.12em; }
+.tv header.top .tools { display: flex; gap: 0.5em; }
 .tv .stage { padding: 1em 2.2em; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
 .tv .stage.enter > * { animation: rise 0.45s ease-out both; }
 @keyframes rise { from { opacity: 0; transform: translateY(0.8em); } to { opacity: 1; transform: none; } }
@@ -103,7 +103,8 @@ body.tv {
 .crowd { display: flex; flex-direction: column; gap: 1em; min-height: 0; }
 .crowd h2 { font-size: 1.4em; font-weight: 600; display: flex; align-items: baseline; gap: 0.5em; }
 .players { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5em, 1fr)); gap: 0.6em; align-content: start; }
-.players li { position: relative; background: var(--night-2); border: 1px solid var(--line); border-radius: 14px; padding: 0.6em 0.5em 0.5em; text-align: center; animation: pop .35s ease-out both; }
+.players li { position: relative; background: var(--night-2); border: 1px solid var(--line); border-radius: 14px; padding: 0.6em 0.5em 0.5em; text-align: center; }
+.players li.new { animation: pop .35s ease-out both; }
 .players .avatar { font-size: 2.2em; display: block; }
 .players .nm { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .players .st { display: block; font-size: 0.75em; color: var(--muted); }
@@ -114,7 +115,7 @@ body.tv {
 @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 .rounds { padding: 0.9em 1.1em; }
 .rounds h3 { font-size: 1em; font-weight: 600; margin-bottom: 0.5em; color: var(--muted); }
-.rounds ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35em 1.2em; }
+.rounds ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; gap: 0.35em 1.2em; }
 .rounds li { display: flex; align-items: center; gap: 0.5em; font-size: 0.9em; }
 .rounds .tg { appearance: none; border: 2px solid var(--line); background: transparent; border-radius: 8px; width: 1.6em; height: 1.6em; cursor: pointer; display: inline-grid; place-items: center; padding: 0; flex: none; }
 .rounds .tg[aria-pressed="true"] { background: var(--pine); border-color: var(--pine); color: var(--ink-on-light); }
@@ -125,6 +126,18 @@ body.tv {
 .stepper button:disabled { opacity: 0.35; cursor: default; }
 .stepper span { min-width: 1.4em; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
 .rounds .warn { font-size: 0.8em; color: var(--gold); margin-top: 0.5em; }
+.rounds-h { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin-bottom: 0.5em; }
+.rounds-h h3 { margin: 0; }
+.party { display: inline-flex; background: var(--night); border: 1px solid var(--line); border-radius: 999px; padding: 0.15em; }
+.party button { appearance: none; border: 0; background: transparent; border-radius: 999px; padding: 0.25em 0.9em; cursor: pointer; font-size: 0.85em; font-weight: 600; color: var(--muted); }
+.party button[aria-pressed="true"] { background: var(--gold); color: var(--ink-on-light); }
+.join .party-name { color: var(--snow); font-weight: 600; font-size: 1.15em; margin-top: -0.3em; }
+/* a big party: smaller player cards so the lobby still fits */
+.players.many { grid-template-columns: repeat(auto-fill, minmax(6.4em, 1fr)); gap: 0.45em; }
+.players.many li { padding: 0.4em 0.35em 0.35em; }
+.players.many .avatar { font-size: 1.7em; }
+.players.many .nm { font-size: 0.9em; }
+.players.many .st { font-size: 0.68em; }
 
 /* intro */
 .intro { text-align: center; max-width: 34em; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.6em; }
@@ -161,6 +174,19 @@ body.tv {
 .nose.best circle:first-child { stroke: #fff; stroke-width: 0.8; }
 .nose.true circle:first-child { filter: drop-shadow(0 0 2px #FF3B55); }
 .pin-label { font-size: 5px; }
+
+/* Quick count: the pile of Christmas things */
+.scene { position: relative; width: min(100%, calc(66vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 22px; overflow: hidden;
+  background: radial-gradient(90% 80% at 50% 30%, #EAF3FB 0%, #CFE1F1 70%, #B9D2EA 100%); border: 4px solid rgba(244,241,234,.6); }
+.scene svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.scene text { text-anchor: middle; dominant-baseline: central; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.scene .hl { fill: rgba(242, 195, 91, 0.45); stroke: #BF8A14; stroke-width: 0.5; }
+.scene .count { position: absolute; top: 0.4em; right: 0.5em; background: var(--berry); color: #fff; border-radius: 999px; min-width: 2em; height: 2em; display: grid; place-items: center; font-weight: 700; font-size: 1.2em; }
+.split.wide { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); width: 100%; max-width: 80em; margin: 0 auto; }
+.split.wide .scene { width: 100%; }
+/* Santa's stopwatch */
+.clock { text-align: center; font-size: 4.5em; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--snow); }
+.clock .frozen { color: #BFE3FF; }
 .side { display: flex; flex-direction: column; gap: 0.6em; max-width: 24em; }
 .side h2 { font-size: 2em; line-height: 1.1; }
 .side p { font-size: 1.2em; color: var(--muted); }
@@ -210,6 +236,8 @@ body.tv {
 .board .pt { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .board .dl { color: var(--gold); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .board li.lead .nm::after { content: " 👑"; }
+.board.two { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; column-gap: 2.6em; max-width: 72em; }
+.board.two li { grid-template-columns: 1.6em 1.6em 7em minmax(0, 1fr) 4em 3.4em; font-size: 1em; }
 .title { text-align: center; font-size: 2.2em; font-weight: 700; margin-bottom: 0.7em; }
 
 .podium { display: flex; align-items: flex-end; justify-content: center; gap: 1em; margin: 0 auto 1em; }
@@ -271,6 +299,7 @@ body.phone { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
 .avs { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
 .avs button { appearance: none; border: 2px solid transparent; background: var(--night); border-radius: 12px; aspect-ratio: 1; font-size: 24px; padding: 0; cursor: pointer; min-width: 0; }
 .avs button[aria-pressed="true"] { border-color: var(--gold); background: var(--night-3); }
+.avs button:disabled { opacity: 0.22; filter: grayscale(1); cursor: default; }
 .center { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .center .huge { font-size: 72px; line-height: 1; }
 .pbar { height: 6px; background: var(--night-2); border-radius: 4px; overflow: hidden; }
@@ -283,6 +312,22 @@ body.phone { min-height: 100vh; min-height: 100dvh; font-size: 17px; }
 .choice.plain { background: var(--night-2); border: 2px solid var(--line); color: var(--snow); min-height: 60px; flex-direction: row; justify-content: flex-start; text-align: left; font-size: 18px; }
 .choice.plain .avatar { font-size: 26px; }
 .choice[disabled] { opacity: 0.45; cursor: default; }
+/* who/vote with lots of people: two columns, so the list isn't a long scroll */
+.choices.people { grid-template-columns: 1fr 1fr; gap: 8px; }
+.choices.people .choice.plain { min-height: 52px; padding: 8px 10px; font-size: 16px; gap: 6px; }
+.choices.people .choice.plain .avatar { font-size: 22px; }
+/* the big tap target for Sleigh bell reflexes and Santa's stopwatch */
+.tapzone { appearance: none; border: 0; border-radius: 24px; flex: 1; min-height: 52vh; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  font: 700 34px/1.1 var(--body); cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.tapzone .ic { font-size: 64px; line-height: 1; }
+.tapzone small { font-size: 16px; font-weight: 500; opacity: 0.85; }
+.tapzone.wait { background: #3A1724; color: #FFD9E1; border: 3px solid #6B2A3D; }
+.tapzone.go { background: var(--gold); color: var(--ink-on-light); }
+.tapzone.go .ic { background: var(--night); border-radius: 50%; width: 1.6em; height: 1.6em; display: grid; place-items: center; font-size: 56px; }
+.tapzone.stop { background: var(--berry); color: #fff; min-height: 38vh; }
+.tapzone:disabled { background: var(--night-2); color: var(--muted); }
+.phone .target { text-align: center; font-size: 34px; font-weight: 700; color: var(--gold); line-height: 1; }
+.phone .clock { font-size: 64px; }
 .result { font-size: 44px; font-weight: 700; line-height: 1; }
 .result.good { color: var(--good); }
 .result.meh { color: var(--muted); }
