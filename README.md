@@ -72,7 +72,7 @@ A trivia question can show photos on the TV, either with the question or at the 
 To add a photo:
 
 1. Put the original in `family-photos/`. That folder is never uploaded.
-2. Add its file name to a question in `content.json`, like `"photos": ["popo-fireplace.jpg"]`. Photos show at the reveal by default. To show them with the question, add `"showPhotos": "question"`.
+2. Add its file name to a question in `content.json`, like `"photos": ["popo-fireplace.jpg"]`. Photos show at the reveal by default. To show them with the question, add `"showPhotos": "question"`. To show different photos at the reveal (like a sharp version of a blurred one), list those under `"revealPhotos"`.
 3. Run `node encrypt-photos.mjs`. It writes the locked copies to `photos/`.
 4. Commit and push.
 

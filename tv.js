@@ -147,7 +147,7 @@ function photosHTML(names) {
   if (!names || !names.length) return "";
   return `<div class="photos${names.length > 1 ? " two" : ""}">${names.map((n) => {
     const url = photos.url(n);
-    if (url) return `<img src="${url}" alt="Family photo">`;
+    if (url) return `<img src="${url}" alt="Photo">`;
     photos.want(n);
     return `<div class="ph" role="img" aria-label="${photos.unlocked ? "Loading photo" : "Photo locked"}">${photos.unlocked ? "📷" : "🔒"}</div>`;
   }).join("")}</div>`;
@@ -305,7 +305,7 @@ function buildPlan() {
       items = take(meta.pool ? triviaPool.filter((x) => x[meta.pool]) : general, c.n, triviaId).map((x) => {
         const order = shuffle([0, 1, 2, 3].slice(0, x.a.length));
         return { q: x.q, options: order.map((i) => x.a[i]), answer: order.indexOf(0), fact: x.fact || "",
-          photos: x.photos || [], showPhotos: x.showPhotos === "question" ? "question" : "reveal" };
+          photos: x.photos || [], showPhotos: x.showPhotos === "question" ? "question" : "reveal", revealPhotos: x.revealPhotos || null };
       });
       if (!items.length && meta.pool) { skipped.push(`${meta.name} (no questions marked "${meta.pool}" in content.json yet)`); continue; }
     } else if (meta.kind === "nose") {
@@ -471,7 +471,8 @@ function doReveal() {
         add(pid, Math.round(500 + 500 * Math.max(0, Math.min(1, (item.span.end - a.t) / span))));
       }
     }
-    reveal = { text: item.q, options: item.options, answer: item.answer, counts, right, fact: item.fact, photos: item.photos || [] };
+    // "revealPhotos" swaps in different photos for the answer, like the unblurred version of a blurred one.
+    reveal = { text: item.q, options: item.options, answer: item.answer, counts, right, fact: item.fact, photos: item.revealPhotos || item.photos || [] };
   } else if (kind === "nose") {
     const target = noseAt(item.pose), pins = [];
     for (const [pid, a] of Object.entries(got)) {
@@ -768,7 +769,7 @@ function lobbyHTML() {
 function photoNote() {
   if (!photos.exists) return "";
   const pools = party().order.map((k) => ROUNDS[k].pool).filter(Boolean);
-  const names = new Set((content.trivia || []).filter((x) => pools.some((p) => x[p])).flatMap((x) => x.photos || []));
+  const names = new Set((content.trivia || []).filter((x) => pools.some((p) => x[p])).flatMap((x) => (x.photos || []).concat(x.revealPhotos || [])));
   if (!names.size) return "";
   if (photos.unlocked) return `<p class="photo-note">📷 ${plural(names.size, "photo")} unlocked on this screen</p>`;
   return `<p class="photo-note">🔒 ${plural(names.size, "photo")} locked <button class="btn small" data-act="unlock">Unlock</button></p>`;
