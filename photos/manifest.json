@@ -1,12 +1,13 @@
 {
   "v": 1,
   "iterations": 310000,
-  "salt": "CzLJXIIkDH20sHVSDEAEEQ==",
-  "check": "nA6nqRs+88Jti6uKGE1CKv9TvsJHbsvsWxjPSaTEB0JSj4LcZlPVSEc=",
+  "salt": "6/N+QzFu+0d3TQb0o4A9jw==",
+  "check": "7ulvoT1NAdA2YeFbdTN7ROx/APXxythsYSdgqmer9O/dakKOh7Rmcb4=",
   "files": [
     "book.jpg",
     "friends-antlers-blur.jpg",
     "friends-antlers.jpg",
+    "friends-bathrobe.jpg",
     "friends-big-bottle.jpg",
     "friends-bottle-size.jpg",
     "friends-costume.jpg",
