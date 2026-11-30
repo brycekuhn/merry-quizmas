@@ -1,10 +1,11 @@
 {
   "v": 1,
   "iterations": 310000,
-  "salt": "6/N+QzFu+0d3TQb0o4A9jw==",
-  "check": "7ulvoT1NAdA2YeFbdTN7ROx/APXxythsYSdgqmer9O/dakKOh7Rmcb4=",
+  "salt": "VX5XnExtPPuS4aLKA7sHWQ==",
+  "check": "HjCiHmLpsgNDE489sWNNtE7vX9sJN3M7HVhTUw2BjmZ1VrhQzIvtayc=",
   "files": [
     "book.jpg",
+    "family-salute.jpg",
     "friends-antlers-blur.jpg",
     "friends-antlers.jpg",
     "friends-bathrobe.jpg",
